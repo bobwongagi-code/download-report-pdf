@@ -30,7 +30,7 @@ DEFAULT_PADDLE_SCRIPT = (
     Path.home()
     / ".agents"
     / "skills"
-    / "paddleocr-doc-parsing"
+    / "pdf-to-md"
     / "scripts"
     / "vl_caller.py"
 )

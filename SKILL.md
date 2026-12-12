@@ -61,7 +61,7 @@ python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --paddle-script "/path/to/
 
 After download, ensure OCR through a validated cache entry or the PaddleOCR document parsing script at:
 
-`~/.agents/skills/paddleocr-doc-parsing/scripts/vl_caller.py`
+`~/.agents/skills/pdf-to-md/scripts/vl_caller.py`
 
 To make the repository portable, prefer either:
 

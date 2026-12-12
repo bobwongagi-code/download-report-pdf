@@ -534,6 +534,15 @@ class DownloadAndOcrTests(unittest.TestCase):
                 Path("/tmp/from-env.py"),
             )
 
+    def test_default_ocr_entry_matches_pdf_to_md_installation(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            default = ocr_runner.resolve_paddle_script(None)
+        expected = Path.home() / ".agents" / "skills" / "pdf-to-md" / "scripts" / "vl_caller.py"
+        self.assertEqual(default, expected)
+        for doc in ("SKILL.md", "README.md"):
+            text = (SCRIPTS_DIR.parent / doc).read_text(encoding="utf-8")
+            self.assertIn("~/.agents/skills/pdf-to-md/scripts/vl_caller.py", text)
+
     def test_no_cache_does_not_create_persistent_cache_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)

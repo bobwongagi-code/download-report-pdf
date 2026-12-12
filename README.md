@@ -36,7 +36,7 @@ This is both a skill repository and a lightweight tool repository.
 
 By default the downloader looks for PaddleOCR at the current user's home directory:
 
-`~/.agents/skills/paddleocr-doc-parsing/scripts/vl_caller.py`
+`~/.agents/skills/pdf-to-md/scripts/vl_caller.py`
 
 You can override that path in either of these ways:
 
