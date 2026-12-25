@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html as html_lib
 import re
+import warnings
 from typing import Optional
 from urllib.parse import parse_qsl, quote, unquote, urljoin, urlparse, urlunparse
 from html.parser import HTMLParser
@@ -15,7 +16,7 @@ from artifact_paths import (
     output_paths,
     sanitize_filename,
 )
-from url_utils import SUPPORTED_SCHEMES, UrlValidationError, normalize_url, redact_text, redact_url
+from url_utils import UrlValidationError, normalize_url, redact_text, redact_url
 
 
 _CANDIDATE_KEYS = {
@@ -175,13 +176,14 @@ class _LinkParser(HTMLParser):
         self.base_url = base_url
         self.candidates: list[str] = []
 
-    def _add(self, value: str, *, require_pdf: bool = True) -> None:
-        value = html_lib.unescape(value.strip())
+    def add_candidate(self, value: str, *, require_pdf: bool = True) -> None:
+        value = value.strip()
         if not value or value.startswith(("#", "javascript:", "data:")):
             return
-        candidate = urljoin(self.base_url, value)
-        parsed = urlparse(candidate)
-        if parsed.scheme not in SUPPORTED_SCHEMES or not parsed.hostname:
+        try:
+            # A page fragment selects a view of the same PDF. Preserve the query verbatim.
+            candidate = normalize_url(urljoin(self.base_url, value).partition("#")[0])
+        except ValueError:
             return
         if require_pdf and ".pdf" not in candidate.lower():
             return
@@ -192,36 +194,36 @@ class _LinkParser(HTMLParser):
         if tag.lower() in {"a", "link", "iframe", "object", "embed"}:
             for key in ("href", "src", "data"):
                 if key in attributes:
-                    self._add(
+                    self.add_candidate(
                         attributes[key],
                         require_pdf=attributes.get("type", "").lower() != "application/pdf",
                     )
         if tag.lower() == "meta" and attributes.get("http-equiv", "").lower() == "refresh":
             match = re.search(r"(?:^|;)\s*url\s*=\s*(.+)$", attributes.get("content", ""), re.I)
             if match:
-                self._add(match.group(1).strip(" \t\"'"))
+                self.add_candidate(match.group(1).strip(" \t\"'"))
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
         self.handle_starttag(tag, attrs)
 
 
 def extract_pdf_candidates(html: str, base_url: str) -> list[str]:
-    candidates: list[str] = []
     parser = _LinkParser(base_url)
     try:
         parser.feed(html)
-        candidates.extend(parser.candidates)
-    except Exception:
-        # The JSON-like fallback below is deliberately narrow and PDF-only.
-        pass
+        parser.close()
+    except AssertionError:
+        # Unknown marked sections can stop HTMLParser before the end of the page.
+        warnings.warn("Malformed HTML: PDF candidate list may be incomplete", RuntimeWarning)
 
-    escaped = html.replace("\\/", "/")
+    # Match JSON embedded in quoted scripts without keeping the closing quote's escape.
+    escaped = html.replace("\\/", "/").replace(r'\"', '"')
     for match in re.finditer(r"https?://[^\"'\s<>]+?\.pdf(?:\?[^\"'\s<>]*)?", escaped, re.I):
-        candidates.append(match.group(0))
+        parser.add_candidate(html_lib.unescape(match.group(0)))
     for match in re.finditer(
         r"[\"'](?:url|target|download|download_url|downloadurl|redirect|redirect_url|jump|dest|destination|src|file|dlink)[\"']\s*:\s*[\"']([^\"']+\.pdf(?:\?[^\"']*)?)[\"']",
         escaped,
         re.I,
     ):
-        candidates.append(urljoin(base_url, html_lib.unescape(match.group(1))))
-    return _dedupe(candidates)
+        parser.add_candidate(html_lib.unescape(match.group(1)))
+    return _dedupe(parser.candidates)

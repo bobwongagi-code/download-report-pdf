@@ -184,7 +184,8 @@ def parse_response_headers(header_path: Path) -> tuple[int, dict[str, str]]:
     block = blocks[-1] if blocks else ""
     status_match = re.search(r"^HTTP/\S+\s+(\d{3})", block, re.MULTILINE)
     status = int(status_match.group(1)) if status_match else 0
-    parsed = Parser().parsestr(block)
+    # The HTTP status line is not a header field.
+    parsed = Parser().parsestr(block.partition("\n")[2])
     return status, {key.lower(): value for key, value in parsed.items()}
 
 
@@ -233,6 +234,7 @@ def _request_once(
     command = [
         "curl",
         "-sS",
+        "--compressed",
         "-A",
         DEFAULT_UA,
         "--connect-timeout",
