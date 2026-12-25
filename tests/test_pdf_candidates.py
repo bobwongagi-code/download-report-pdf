@@ -4,6 +4,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -41,9 +42,21 @@ class PDFCandidateTests(unittest.TestCase):
 
     def test_bad_markup_still_allows_pdf_fallback(self):
         html = '<a href="a.pdf"></a><![invalid]><script>{"file":"b.pdf"}</script>'
-        with self.assertWarnsRegex(RuntimeWarning, 'incomplete'):
+        with warnings.catch_warnings(record=True) as notices:
             links = extract_pdf_candidates(html, 'https://example.org/')
+        for notice in notices:
+            self.assertIs(notice.category, RuntimeWarning)
+            self.assertIn('incomplete', str(notice.message))
         self.assertEqual(links, ['https://example.org/a.pdf', 'https://example.org/b.pdf'])
+
+    def test_interrupted_parser_warns_and_keeps_links(self):
+        # Recent HTMLParser releases tolerate unknown marked sections. Force the error path separately.
+        html = '<a href="a.pdf"></a><script>{"file":"b.pdf"}</script>'
+        for error in (AssertionError, NotImplementedError):
+            with self.subTest(error=error), patch('providers._LinkParser.close', side_effect=error):
+                with self.assertWarnsRegex(RuntimeWarning, 'incomplete'):
+                    links = extract_pdf_candidates(html, 'https://example.org/')
+                self.assertEqual(links, ['https://example.org/a.pdf', 'https://example.org/b.pdf'])
 
     def test_probe_reads_gzip_html_after_redirect_without_following_attachments(self):
         seen = []

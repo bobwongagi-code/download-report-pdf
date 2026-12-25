@@ -212,7 +212,7 @@ def extract_pdf_candidates(html: str, base_url: str) -> list[str]:
     try:
         parser.feed(html)
         parser.close()
-    except AssertionError:
+    except (AssertionError, NotImplementedError):
         # Unknown marked sections can stop HTMLParser before the end of the page.
         warnings.warn("Malformed HTML: PDF candidate list may be incomplete", RuntimeWarning)
 
