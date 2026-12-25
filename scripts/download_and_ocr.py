@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download a PDF from a URL and create a validated Markdown OCR artifact."""
+"""Download a validated PDF from a URL, optionally creating a Markdown OCR copy."""
 from __future__ import annotations
 
 import argparse
@@ -252,7 +252,7 @@ def download_pdf(
 def main() -> int:
     total_started_ms = now_ms()
     parser = argparse.ArgumentParser(
-        description="Download a PDF from a URL and create a validated Markdown OCR copy."
+        description="Download a validated PDF and create a Markdown OCR copy unless --download-only is set."
     )
     parser.add_argument("url", nargs="?", help="A URL that resolves to or exposes a PDF download")
     parser.add_argument(
@@ -269,7 +269,9 @@ def main() -> int:
     parser.add_argument("--allow-http", action="store_true", help="Allow public plaintext HTTP URLs explicitly")
     parser.add_argument("--no-cache", action="store_true", help="Do not read or write OCR cache entries")
     parser.add_argument("--keep-raw", action="store_true", help="Keep validated raw OCR JSON in the private cache")
-    parser.add_argument("--purge-cache", action="store_true", help="Purge expired and over-capacity OCR cache entries, then exit")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--download-only", action="store_true", help="Save only the validated PDF, without OCR or upload")
+    mode.add_argument("--purge-cache", action="store_true", help="Purge expired and over-capacity OCR cache entries, then exit")
     args = parser.parse_args()
 
     if args.purge_cache:
@@ -336,6 +338,25 @@ def main() -> int:
             indent=2,
         ))
         return 1
+
+    if args.download_only:
+        print(json.dumps(
+            {
+                "ok": True,
+                "pdf_path": str(pdf_path),
+                "md_path": None,
+                "resolved_pdf_url": resolved_url,
+                "metrics": {
+                    **metrics,
+                    "ocr_skipped": True,
+                    "total_ms": now_ms() - total_started_ms,
+                    "failure_stage": None,
+                },
+            },
+            ensure_ascii=True,
+            indent=2,
+        ))
+        return 0
 
     _, markdown_path = output_paths(output_dir, pdf_path.name, force=True)
     markdown_staging_path = _new_markdown_staging(output_dir, markdown_path)

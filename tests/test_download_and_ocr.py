@@ -167,6 +167,47 @@ class DownloadAndOcrTests(unittest.TestCase):
 
         self.assertEqual([chunk["index"] for chunk in pending], [2])
 
+    def test_download_only_publishes_valid_pdf_without_ocr(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir).resolve()
+            staged = root / ".download.part"
+            writer = PdfWriter()
+            writer.add_blank_page(width=72, height=72)
+            with staged.open("wb") as fh:
+                writer.write(fh)
+            expected = staged.read_bytes()
+            url = "https://example.test/report.pdf"
+            probe = http_download.ProbeResult(
+                url=url,
+                final_url=url,
+                headers={"content-type": "application/pdf"},
+                body=b"",
+                is_pdf=True,
+                is_html=False,
+                staging_path=staged,
+            )
+            argv = ["download_and_ocr.py", url, "--download-only", "--output-dir", str(root)]
+            with (
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(main_mod, "probe_url", return_value=probe),
+                mock.patch.object(main_mod, "run_paddleocr") as ocr,
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                exit_code = main_mod.main()
+
+            ocr.assert_not_called()
+            self.assertEqual(exit_code, 0)
+            payload = json.loads(stdout.getvalue())
+            self.assertIs(payload["ok"], True)
+            self.assertIsNone(payload["md_path"])
+            self.assertEqual(payload["resolved_pdf_url"], main_mod.redact_url(url))
+            self.assertIs(payload["metrics"]["ocr_skipped"], True)
+            self.assertEqual(payload["metrics"]["resolved_pdf_pages"], 1)
+            pdf_path = Path(payload["pdf_path"])
+            self.assertEqual(pdf_path, root / "report.pdf")
+            self.assertEqual(pdf_path.read_bytes(), expected)
+            self.assertEqual(list(root.iterdir()), [pdf_path])
+
     def test_download_failure_returns_structured_json(self):
         stdout = io.StringIO()
         stderr = io.StringIO()

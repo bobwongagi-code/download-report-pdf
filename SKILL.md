@@ -1,19 +1,33 @@
 ---
 name: url-pdf-download-ocr
-description: Download PDFs from user-provided URLs into the default Downloads folder, then create a validated Markdown OCR copy beside the PDF. Explicit invocation is required for untrusted or unattended URL processing. Use when a user gives a URL that may be a direct PDF link, a HubSpot email or tracking link, a redirected download link, a Google Drive or Dropbox share link, a SharePoint or OneDrive file link, a Chinese cloud-drive share link, or a webpage that exposes a PDF download.
+description: Download and validate a PDF from a user-provided direct link, tracking URL, cloud share or webpage. Use --download-only unless Markdown OCR is requested and PaddleOCR upload is authorized. Explicit invocation is required for untrusted or unattended URL processing.
 ---
 
 # URL PDF Download OCR
 
-Use this skill when the user gives a URL and wants a local PDF plus a Markdown version.
+Use this skill when the user gives a URL and wants a local PDF, optionally with Markdown.
 
 ## Workflow
 
 1. Save outputs to `~/Downloads` by default unless the user explicitly requests another folder.
-2. Run `scripts/download_and_ocr.py` with the provided link.
-3. Return both output paths only after the PDF and complete Markdown artifacts have been published.
+2. A user-provided link permits the requested download. Before using cloud OCR, verify that existing
+   authorization covers PaddleOCR and the files involved. A cache miss can trigger an upload.
+3. For download alone, local-only files or absent upload authorization, use `--download-only`.
+   Stop after download if that was all the user requested. For local conversion, pass the saved PDF to
+   `pdf-workflow` for local inspection. Ask before uploading if cloud processing is still needed.
 
 ## Command
+
+Download only, without OCR, OCR cache lookup or upload:
+
+```bash
+python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --download-only
+```
+
+After validation and publication, exit 0 returns JSON with `ok: true`, `pdf_path`, `md_path: null`,
+the redacted `resolved_pdf_url` and `metrics.ocr_skipped: true`. This confirms PDF delivery only.
+
+For requested and authorized PaddleOCR conversion, omit `--download-only`:
 
 ```bash
 python3 scripts/download_and_ocr.py "PASTE_LINK_HERE"
@@ -28,10 +42,10 @@ Use `--force` only when replacing an existing regular output pair is intentional
 Optional output directory:
 
 ```bash
-python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --output-dir "/custom/path"
+python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --download-only --output-dir "/custom/path"
 ```
 
-Optional PaddleOCR override:
+Optional PaddleOCR override for authorized OCR:
 
 ```bash
 python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --paddle-script "/path/to/vl_caller.py"
@@ -46,7 +60,7 @@ python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --paddle-script "/path/to/
 - If the response is HTML instead of PDF, extract likely PDF candidates from the page and retry.
 - Handle HubSpot tracking pages by resolving the second-hop tracking URL before downloading the real PDF.
 - Preserve the server-provided filename when available; otherwise derive a stable name from the final URL.
-- Create a collision-safe Markdown file beside the PDF, for example:
+- In OCR mode, create a collision-safe Markdown file beside the PDF, for example:
   - `~/Downloads/report.pdf`
   - `~/Downloads/report.ocr.md`
 - Existing PDF, Markdown, symlink, and legacy same-stem Markdown paths are never overwritten by default.
@@ -59,7 +73,7 @@ python3 scripts/download_and_ocr.py "PASTE_LINK_HERE" --paddle-script "/path/to/
 
 ## PaddleOCR Requirement
 
-After download, ensure OCR through a validated cache entry or the PaddleOCR document parsing script at:
+Only in authorized OCR mode, use a validated cache entry or the PaddleOCR document parsing script at:
 
 `~/.agents/skills/pdf-to-md/scripts/vl_caller.py`
 
@@ -72,14 +86,15 @@ Use local-file mode with `--file-path` and `--file-type 0`.
 
 When a validated cache entry is available, the PaddleOCR executable does not need to remain installed. If no cache entry is available and PaddleOCR is not configured or returns an error:
 
-- Show the exact error.
+- Report the error and any diagnostic or job ID. Follow the `pdf-to-md` error rules for any further OCR
+  on the saved PDF. Never automatically resubmit `OCR_OUTCOME_UNKNOWN` or retry the entire download for an OCR error.
 - Do not pretend the Markdown conversion succeeded.
 - Keep the downloaded PDF if it was already saved.
 
 ## Output Rules
 
 - Report the absolute PDF path.
-- Report the absolute Markdown path.
+- Report the absolute Markdown path only when published. For `--download-only`, report OCR as skipped.
 - Include the structured `metrics` block from the script output when debugging, benchmarking, or reviewing performance.
 - Download failures and OCR failures both return structured JSON, so downstream tooling can parse `failure_stage` consistently.
 - Failed runs also include `failure_reason`, using coarse categories such as `network`, `network_policy`, `invalid_url`, `timeout`, `authentication_or_interactive`, `invalid_pdf`, `ocr_configuration`, and `ocr_empty_output`.
